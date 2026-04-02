@@ -1,0 +1,79 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch: # Allows manual trigger from GitHub UI
+
+jobs:
+  build-apk:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── 1. Checkout code ──────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── 2. Setup Node.js ──────────────────────────────────────────────
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      # ── 3. Setup Java (required by Gradle / Android) ──────────────────
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # ── 4. Setup Android SDK ──────────────────────────────────────────
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      # ── 5. Install npm dependencies ───────────────────────────────────
+      - name: Install dependencies
+        run: npm ci
+
+      # ── 6. Build the React/Vite web app ───────────────────────────────
+      - name: Build web app
+        run: npm run build
+
+      # ── 7. Install Capacitor CLI globally ─────────────────────────────
+      - name: Install Capacitor CLI
+        run: npm install -g @capacitor/cli
+
+      # ── 8. Add Android platform (if android/ folder doesn't exist) ────
+      - name: Add Android platform
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          else
+            echo "Android platform already exists, skipping add."
+          fi
+
+      # ── 9. Sync Capacitor ─────────────────────────────────────────────
+      - name: Sync Capacitor with Android
+        run: npx cap sync android
+
+      # ── 10. Make gradlew executable ───────────────────────────────────
+      - name: Grant Gradle execute permission
+        run: chmod +x android/gradlew
+
+      # ── 11. Build Debug APK ───────────────────────────────────────────
+      - name: Build Debug APK
+        run: |
+          cd android
+          ./gradlew assembleDebug --no-daemon
+
+      # ── 12. Upload APK as downloadable artifact ───────────────────────
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gimini-astrology-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
