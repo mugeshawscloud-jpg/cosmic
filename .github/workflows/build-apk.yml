@@ -5,10 +5,10 @@ on:
     branches:
       - main
       - master
-  workflow_dispatch: # Allows manual trigger from GitHub UI
+  workflow_dispatch:
 
 env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true  # ✅ Fixes Node.js 24 deprecation warning
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   build-apk:
@@ -18,39 +18,48 @@ jobs:
     steps:
       # ── 1. Checkout code ──────────────────────────────────────────────
       - name: Checkout repository
-        uses: actions/checkout@v4.2.2        # ✅ Node 24 compatible
+        uses: actions/checkout@v4.2.2
 
       # ── 2. Setup Node.js ──────────────────────────────────────────────
       - name: Setup Node.js
-        uses: actions/setup-node@v4.3.0      # ✅ Node 24 compatible
+        uses: actions/setup-node@v4.3.0
         with:
           node-version: '20'
           cache: 'npm'
 
-      # ── 3. Setup Java (required by Gradle / Android) ──────────────────
+      # ── 3. Setup Java ─────────────────────────────────────────────────
       - name: Setup Java JDK
-        uses: actions/setup-java@v4.7.0      # ✅ Node 24 compatible
+        uses: actions/setup-java@v4.7.0
         with:
           distribution: 'temurin'
           java-version: '17'
 
       # ── 4. Setup Android SDK ──────────────────────────────────────────
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3.2.1  # ✅ latest stable
+        uses: android-actions/setup-android@v3.2.1
 
-      # ── 5. Install npm dependencies ───────────────────────────────────
+      # ── 5. Accept Android licenses ────────────────────────────────────
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses || true
+
+      # ── 6. Install correct build tools & platform ─────────────────────
+      - name: Install Android build tools
+        run: |
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      # ── 7. Install npm dependencies ───────────────────────────────────
       - name: Install dependencies
         run: npm ci
 
-      # ── 6. Build the React/Vite web app ───────────────────────────────
+      # ── 8. Build the React/Vite web app ───────────────────────────────
       - name: Build web app
         run: npm run build
 
-      # ── 7. Install Capacitor CLI globally ─────────────────────────────
+      # ── 9. Install Capacitor CLI globally ─────────────────────────────
       - name: Install Capacitor CLI
         run: npm install -g @capacitor/cli
 
-      # ── 8. Add Android platform (if android/ folder doesn't exist) ────
+      # ── 10. Add Android platform ──────────────────────────────────────
       - name: Add Android platform
         run: |
           if [ ! -d "android" ]; then
@@ -59,23 +68,32 @@ jobs:
             echo "Android platform already exists, skipping add."
           fi
 
-      # ── 9. Sync Capacitor ─────────────────────────────────────────────
+      # ── 11. Sync Capacitor ────────────────────────────────────────────
       - name: Sync Capacitor with Android
         run: npx cap sync android
 
-      # ── 10. Make gradlew executable ───────────────────────────────────
+      # ── 12. Make gradlew executable ───────────────────────────────────
       - name: Grant Gradle execute permission
         run: chmod +x android/gradlew
 
-      # ── 11. Build Debug APK ───────────────────────────────────────────
+      # ── 13. Show Gradle version for debugging ─────────────────────────
+      - name: Check Gradle version
+        run: |
+          cd android
+          ./gradlew --version
+
+      # ── 14. Build Debug APK with full logs ───────────────────────────
       - name: Build Debug APK
         run: |
           cd android
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace --info 2>&1 | tail -100
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          JAVA_HOME: ${{ env.JAVA_HOME }}
 
-      # ── 12. Upload APK as downloadable artifact ───────────────────────
+      # ── 15. Upload APK ────────────────────────────────────────────────
       - name: Upload APK
-        uses: actions/upload-artifact@v4.6.2  # ✅ Node 24 compatible
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: gimini-astrology-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
